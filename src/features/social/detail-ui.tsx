@@ -94,11 +94,13 @@ export function PopupAction({ label, onPress, destructive = false, compact = fal
   );
 }
 
-export function ReplyBar({ placeholder, value, onChange, onSend }: {
+export function ReplyBar({ placeholder, value, onChange, onSend, disabled, maxLength }: {
   placeholder: string;
   value: string;
   onChange: (value: string) => void;
   onSend: () => void;
+  disabled?: boolean;
+  maxLength?: number;
 }) {
   return (
     <View className="flex-row items-center gap-[9px] border-t border-[#E9E9E6] bg-white px-[21px] pb-[6px] pt-[9px]">
@@ -108,11 +110,13 @@ export function ReplyBar({ placeholder, value, onChange, onSend }: {
         placeholderTextColor={colors.slate}
         value={value}
         onChangeText={onChange}
+        editable={!disabled}
+        maxLength={maxLength}
         returnKeyType="send"
         onSubmitEditing={onSend}
         className="min-h-[46px] flex-1 rounded-full border border-[#DFE2E7] px-[14px] text-[16px] text-ink"
       />
-      <Pressable accessibilityRole="button" accessibilityLabel="Send" disabled={!value.trim()} onPress={onSend}
+      <Pressable accessibilityRole="button" accessibilityLabel="Send" disabled={disabled || !value.trim()} onPress={onSend}
         className="h-[42px] w-[42px] items-center justify-center rounded-full bg-[#3355DB] active:opacity-70"
       >
         <Icon sf="arrow.up" md="arrow_upward" color="white" size={18} />

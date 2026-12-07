@@ -1,9 +1,10 @@
 import type { ImageSource } from "expo-image";
 
-export type Person = { name: string; handle: string; avatar: ImageSource };
+export type Person = { name: string; handle: string; avatar?: ImageSource };
 export type Post = {
   id: string;
-  image: ImageSource;
+  image?: ImageSource;
+  videoUri?: string;
   author: Person;
   caption: string;
   duration?: string;
@@ -71,7 +72,7 @@ export const eliPosts: Post[] = [
   { id: "eli-machine", author: eli, image: require("@/assets/images/preview/public-machine.jpg"), caption: "First coffee." },
 ];
 
-export type PreviewComment = { id: string; author: Person; body: string; time: string };
+export type PreviewComment = { id: string; author: Person; body: string; time: string; own?: boolean };
 export const postComments: Record<string, PreviewComment[]> = {
   coffee: [
     { id: "coffee-1", author: jules, body: "Love the afternoon light.", time: "1h" },

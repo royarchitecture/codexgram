@@ -1,34 +1,120 @@
-import { Image } from "expo-image";
+import { useMutation, usePaginatedQuery } from "convex/react";
+import { Image, type ImageSource } from "expo-image";
 import { router, useLocalSearchParams } from "expo-router";
-import { useState } from "react";
-import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { useRef, useState } from "react";
+import { Alert, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 
-import { mara, profilePosts } from "@/features/social/preview-data";
+import { api } from "../../../convex/_generated/api";
+import { errorMessage, liveSocial, personView, postView, useRequireSocialAccount, useSocialSession } from "@/features/social/live-social";
+import { usePreviewAccount } from "@/features/social/preview-state";
+import { mara, profilePosts, type Person, type Post } from "@/features/social/preview-data";
 import { usePreviewSocial } from "@/features/social/social-state";
-import { Avatar, colors, Icon, Page, PageHeading, PhotoGrid, Sheet } from "@/features/social/ui";
+import { Avatar, colors, Icon, LoadMore, Page, PageHeading, PhotoGrid, Sheet } from "@/features/social/ui";
 
 const initialProfile = { name: mara.name, bio: "Coastlines, quiet mornings, photographs." };
 
+type ProfileDraft = { name: string; bio: string };
+type Submission = { id: string; caption: string; image?: ImageSource; kind?: "photo" | "video"; status: string };
+type Section = "Posts" | "Submissions";
+const submissionLabels = { pending: "Pending review", approved: "Approved", rejected: "Rejected" };
+
 export default function ProfileScreen() {
+  return liveSocial ? <LiveProfile /> : <PreviewProfile />;
+}
+
+function LiveProfile() {
+  const { profile, authError, usernameReady } = useSocialSession();
+  const { isSignedIn } = usePreviewAccount();
+  const requireAccount = useRequireSocialAccount();
+  if (profile) return <LiveProfileContent key={profile.id} profile={profile} />;
+  return (
+    <Page paper>
+      <View className="gap-3 px-[22px]">
+        <PageHeading title="My profile" />
+        {!authError && !usernameReady && isSignedIn ? (
+          <Text className="text-slate">Loading profile…</Text>
+        ) : (
+          <Pressable accessibilityRole="button" className="min-h-[44px] justify-center"
+            onPress={() => authError ? router.push("/settings") : requireAccount({ from: "profile" })}>
+            <Text className="font-bold text-cobalt">{authError ? "Open settings" : isSignedIn ? "Choose a username" : "Sign in"}</Text>
+          </Pressable>
+        )}
+      </View>
+    </Page>
+  );
+}
+
+function LiveProfileContent({ profile }: { profile: NonNullable<ReturnType<typeof useSocialSession>["profile"]> }) {
+  const posts = usePaginatedQuery(api.posts.discover, { scope: "profile", authorId: profile.id }, { initialNumItems: 18 });
+  const submissions = usePaginatedQuery(api.posts.submissions, {}, { initialNumItems: 12 });
+  const update = useMutation(api.profiles.update);
+  const remove = useMutation(api.posts.remove);
+  return <ProfileContent person={personView(profile)} profile={profile} posts={posts.results.map(postView)}
+    submissions={submissions.results.map((entry) => ({ ...entry, status: submissionLabels[entry.status] }))}
+    postCount={profile.postCount} followerCount={profile.followerCount} followingCount={profile.followingCount}
+    loading={posts.status === "LoadingFirstPage"} submissionsLoading={submissions.status === "LoadingFirstPage"}
+    morePosts={posts.status === "CanLoadMore" || posts.status === "LoadingMore" ?
+      <LoadMore onPress={() => posts.loadMore(18)} loading={posts.status === "LoadingMore"} /> : undefined}
+    moreSubmissions={submissions.status === "CanLoadMore" || submissions.status === "LoadingMore" ?
+      <LoadMore onPress={() => submissions.loadMore(12)} loading={submissions.status === "LoadingMore"} /> : undefined}
+    save={async (draft) => { await update(draft); }}
+    onDelete={(id) => {
+      const post = submissions.results.find((item) => item.id === id);
+      if (!post) return;
+      Alert.alert("Delete post?", "This permanently removes the media.", [
+        { text: "Cancel", style: "cancel" },
+        { text: "Delete", style: "destructive", onPress: () => {
+          void remove({ id: post.id }).catch((error: unknown) =>
+            Alert.alert("Couldn’t delete post", errorMessage(error, "Try again.")));
+        } },
+      ]);
+    }} />;
+}
+
+function PreviewProfile() {
   const { username, submissions, deletedPosts } = usePreviewSocial();
-  const params = useLocalSearchParams<{ section?: string }>();
   const [profile, setProfile] = useState(initialProfile);
-  const [draft, setDraft] = useState(initialProfile);
-  const [selectedSection, setSection] = useState<"Posts" | "Submissions">("Posts");
+  const posts = profilePosts.filter(({ id }) => !deletedPosts.includes(id));
+  return <ProfileContent person={{ ...mara, handle: username ?? mara.handle }} profile={profile} posts={posts}
+    submissions={submissions.map((entry) => ({ ...entry, status: "Pending review" }))}
+    postCount={posts.length} followerCount={86} followingCount={41}
+    save={async (draft) => setProfile(draft)} />;
+}
+
+function ProfileContent({ person, profile, posts, submissions, postCount, followerCount, followingCount, loading,
+  submissionsLoading, morePosts, moreSubmissions, save, onDelete }: {
+  person: Person; profile: ProfileDraft; posts: Post[]; submissions: Submission[];
+  postCount: number; followerCount: number; followingCount: number; loading?: boolean; submissionsLoading?: boolean;
+  morePosts?: React.ReactNode; moreSubmissions?: React.ReactNode;
+  save: (draft: ProfileDraft) => Promise<void>; onDelete?: (id: string) => void;
+}) {
+  const params = useLocalSearchParams<{ section?: string }>();
+  const [draft, setDraft] = useState({ name: profile.name, bio: profile.bio });
+  const [selectedSection, setSection] = useState<Section>("Posts");
   const section = params.section === "submissions" ? "Submissions" : selectedSection;
   const [editing, setEditing] = useState(false);
-  const posts = profilePosts.filter(({ id }) => !deletedPosts.includes(id));
+  const [saving, setSaving] = useState(false);
+  const inFlight = useRef(false);
   const stats = [
-    { label: "Posts", count: posts.length },
-    { label: "Followers", count: 86 },
-    { label: "Following", count: 41 },
+    { label: "Posts", count: postCount },
+    { label: "Followers", count: followerCount },
+    { label: "Following", count: followingCount },
   ];
 
-  function saveProfile() {
+  async function saveProfile() {
     const name = draft.name.trim();
-    if (!name) return;
-    setProfile({ name, bio: draft.bio.trim() });
-    setEditing(false);
+    if (!name || inFlight.current) return;
+    inFlight.current = true;
+    setSaving(true);
+    try {
+      await save({ name, bio: draft.bio.trim() });
+      setEditing(false);
+    } catch (error) {
+      Alert.alert("Couldn’t save profile", errorMessage(error, "Try again."));
+    } finally {
+      inFlight.current = false;
+      setSaving(false);
+    }
   }
 
   return (
@@ -36,10 +122,10 @@ export default function ProfileScreen() {
       <View className="px-[22px]">
         <PageHeading title="My profile" />
         <View className="mt-[18px] flex-row items-center gap-[15px]">
-          <Avatar person={mara} size={77} />
+          <Avatar person={person} size={77} />
           <View className="shrink">
             <Text className="text-[27px] font-extrabold leading-[33px] tracking-[-0.75px] text-ink">{profile.name}</Text>
-            <Text className="mt-[2px] text-[15px] leading-[20px] text-slate">@{username ?? mara.handle}</Text>
+            <Text className="mt-[2px] text-[15px] leading-[20px] text-slate">@{person.handle}</Text>
           </View>
         </View>
         <Text className="mt-[14px] text-[16px] leading-[22px] text-ink">{profile.bio}</Text>
@@ -54,7 +140,7 @@ export default function ProfileScreen() {
         <View className="mt-[13px] flex-row gap-[8px]">
           <Pressable
             accessibilityRole="button"
-            onPress={() => { setDraft(profile); setEditing(true); }}
+            onPress={() => { setDraft({ name: profile.name, bio: profile.bio }); setEditing(true); }}
             className="min-h-[44px] flex-1 flex-row items-center justify-center gap-[8px] rounded-full bg-[#EDF0FF] px-2 active:opacity-70"
           >
             <Icon sf="pencil" md="edit" size={15} color={colors.cobalt} />
@@ -79,20 +165,29 @@ export default function ProfileScreen() {
         </View>
         <View className="mt-[10.5px]">
           {section === "Posts" ? (
-            <PhotoGrid posts={posts} ratio={116 / 138} onSelect={({ id }) => {
+            <>{posts.length ? <PhotoGrid posts={posts} ratio={116 / 138} onSelect={({ id }) => {
               router.push({ pathname: "/explore/post/[id]", params: { id, from: "profile" } });
-            }} />
-          ) : submissions.length ? submissions.map(({ id, caption, image }) => (
+            }} /> : <Text className="py-4 text-center text-slate">{loading ? "Loading posts…" : "No posts yet."}</Text>}
+              {morePosts}</>
+          ) : (
+            <>
+              {submissions.length ? submissions.map(({ id, caption, image, kind, status }) => (
             <View key={id} className="flex-row items-center gap-3 border-b border-[#E9E9E6] py-3">
               {image ? <Image source={image} style={{ width: 48, height: 48, borderRadius: 8 }} /> : (
-                <Icon sf="film" md="movie" size={28} color={colors.slate} />
+                <Icon sf={kind === "photo" ? "photo" : "film"} md={kind === "photo" ? "image" : "movie"} size={28} color={colors.slate} />
               )}
               <View className="flex-1">
                 <Text className="text-[15px] font-bold text-ink">{caption || "Untitled submission"}</Text>
-                <Text className="text-[13px] text-slate">Pending review</Text>
+                <Text className="text-[13px] text-slate">{status}</Text>
               </View>
+              {onDelete && <Pressable accessibilityRole="button" accessibilityLabel="Delete submission" hitSlop={8} onPress={() => onDelete(id)}>
+                <Icon sf="trash" md="delete" color={colors.slate} />
+              </Pressable>}
             </View>
-          )) : <Text className="py-4 text-center text-[15px] text-slate">No submissions yet.</Text>}
+          )) : <Text className="py-4 text-center text-[15px] text-slate">{submissionsLoading ? "Loading submissions…" : "No submissions yet."}</Text>}
+              {moreSubmissions}
+            </>
+          )}
         </View>
       </View>
       {editing && (
@@ -104,7 +199,7 @@ export default function ProfileScreen() {
             keyboardShouldPersistTaps="handled"
           >
             <Text className="font-semibold text-ink">Display name</Text>
-            <TextInput accessibilityLabel="Display name" maxLength={40} value={draft.name}
+            <TextInput accessibilityLabel="Display name" maxLength={60} value={draft.name}
               onChangeText={(name) => setDraft((current) => ({ ...current, name }))}
               className="min-h-[44px] rounded-xl bg-[#EEEFEE] px-3 text-[16px] text-ink"
             />
@@ -113,7 +208,7 @@ export default function ProfileScreen() {
               onChangeText={(bio) => setDraft((current) => ({ ...current, bio }))}
               className="min-h-[78px] rounded-xl bg-[#EEEFEE] p-3 text-[16px] text-ink"
             />
-            <Pressable accessibilityRole="button" disabled={!draft.name.trim()} onPress={saveProfile} className="min-h-[44px] justify-center self-start px-2 disabled:opacity-40">
+            <Pressable accessibilityRole="button" disabled={!draft.name.trim() || saving} onPress={() => void saveProfile()} className="min-h-[44px] justify-center self-start px-2 disabled:opacity-40">
               <Text className="font-bold text-cobalt">Save changes</Text>
             </Pressable>
           </ScrollView>

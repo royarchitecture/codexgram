@@ -37,6 +37,14 @@ Open the app in the iOS simulator from the Expo CLI. The visual preview and **Co
 
 [Clerk OAuth setup](https://clerk.com/docs/guides/development/custom-flows/authentication/oauth-connections)
 
+## Test the social features
+
+1. In the Clerk development dashboard, activate the [Convex integration](https://dashboard.clerk.com/apps/setup/convex) using the same Clerk instance as your Expo publishable key.
+2. In your Convex development deployment, set `CLERK_JWT_ISSUER_DOMAIN` to the Clerk Frontend API URL and run `npx convex dev`. Expo reads `EXPO_PUBLIC_CONVEX_URL` for data and `EXPO_PUBLIC_CONVEX_SITE_URL` for uploads.
+3. Rebuild the iOS development app after installing the media modules. Sign in, choose a username, create a post, and look for it under **Profile → Submissions**.
+4. Use the Convex dashboard's **Functions** view to run `posts:reviewQueue` with `{"paginationOpts":{"numItems":20,"cursor":null}}`. The result contains the post ID and media storage ID. Review the file in the dashboard and run `posts:review` with `{"id":"<post-id>","decision":"approved"}` or the decision `"rejected"`.
+5. On a second account, follow the author and verify the post appears on Home. Try liking and commenting from either Home or the post detail.
+
 ## Get a fresh project
 
 When you're ready, run:

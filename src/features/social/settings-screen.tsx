@@ -3,6 +3,7 @@ import { type PropsWithChildren, useState } from "react";
 import { Alert, Pressable, ScrollView, Text, View } from "react-native";
 
 import { BackLink, DetailFrame } from "@/features/social/detail-ui";
+import { liveSocial } from "@/features/social/live-social";
 import { people } from "@/features/social/preview-data";
 import { usePreviewAccount } from "@/features/social/preview-state";
 import { usePreviewSocial } from "@/features/social/social-state";
@@ -45,9 +46,9 @@ export default function SettingsScreen() {
           <Row label="Support" sf="questionmark.circle" md="help" onPress={() => Alert.alert("Support", "Support contact details haven’t been set up for this preview.")} />
           <Row label="Privacy policy" sf="lock" md="lock" divider onPress={() => Alert.alert("Privacy policy", "The privacy policy hasn’t been published for this preview.")} />
         </Group>
-        <Group title="Moderation">
+        {!liveSocial && <Group title="Moderation">
           <Row label="Review queue" sf="checkmark.shield" md="verified_user" onPress={() => setPanel("Review queue")} />
-        </Group>
+        </Group>}
         <Group title="Delete your account" destructive>
           <Row label="Delete account" sf="trash" md="delete" destructive arrow={false} onPress={() => Alert.alert("Delete account", "Account deletion is unavailable in this preview.")} />
         </Group>

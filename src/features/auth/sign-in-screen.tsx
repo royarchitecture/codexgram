@@ -17,28 +17,29 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { type SignInProvider, useSocialSignIn } from "@/features/auth/use-social-sign-in";
 import { demoPost } from "@/features/posts/demo-post";
 
-import { usePreviewSocial } from "@/features/social/social-state";
+import { finishOnboarding, returnDestination, type SocialIntent, useSocialSession } from "@/features/social/live-social";
 
 type SignInScreenProps = {
-  returnTo: "/home" | "/explore" | "/profile";
+  destination: SocialIntent;
+  accountError?: boolean;
   onSignIn?: (provider: SignInProvider) => Promise<string | undefined>;
   isReady?: boolean;
 };
 
-export function ClerkSignInScreen({ returnTo }: Pick<SignInScreenProps, "returnTo">) {
+export function ClerkSignInScreen({ destination }: Pick<SignInScreenProps, "destination">) {
   const { isLoaded, isSignedIn, signIn } = useSocialSignIn();
 
-  const { username, usernameReady } = usePreviewSocial();
+  const { username, usernameReady, authError } = useSocialSession();
   useEffect(() => {
     if (!isSignedIn || !usernameReady) return;
-    if (username) router.dismissTo(returnTo);
-    else router.replace({ pathname: "/choose-username", params: { from: returnTo.slice(1) } });
-  }, [isSignedIn, returnTo, username, usernameReady]);
+    if (username) finishOnboarding(destination);
+    else router.replace({ pathname: "/choose-username", params: destination });
+  }, [destination, isSignedIn, username, usernameReady]);
 
-  return <SignInScreen returnTo={returnTo} isReady={isLoaded && !isSignedIn} onSignIn={signIn} />;
+  return <SignInScreen destination={destination} accountError={authError} isReady={isLoaded && !isSignedIn} onSignIn={signIn} />;
 }
 
-export function SignInScreen({ returnTo, onSignIn, isReady = true }: SignInScreenProps) {
+export function SignInScreen({ destination, onSignIn, accountError, isReady = true }: SignInScreenProps) {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const [pending, setPending] = useState<SignInProvider | null>(null);
@@ -47,8 +48,9 @@ export function SignInScreen({ returnTo, onSignIn, isReady = true }: SignInScree
   const heroHeight = Math.min(height * 0.5744, width * 1.25);
   const wordmarkSize = Math.min(width * 0.135, 60);
 
+  const heading = { like: "Sign in to like this post", comment: "Sign in to comment", follow: "Sign in to follow", create: "Sign in to create a post" };
   const continueAsGuest = () => {
-    router.dismissTo(returnTo);
+    router.dismissTo(returnDestination(destination));
   };
 
   const handleSignIn = async (provider: SignInProvider) => {
@@ -134,10 +136,10 @@ export function SignInScreen({ returnTo, onSignIn, isReady = true }: SignInScree
             accessibilityRole="header"
             className="text-[31px] font-extrabold leading-[38px] tracking-[-1.55px] text-ink"
           >
-            Sign in to like this post
+            {destination.intent ? heading[destination.intent] : "Sign in to Codexgram"}
           </Text>
           <Text className="mt-[4px] max-w-[318px] text-[16px] leading-[23px] text-slate">
-            After setting up your profile, you’ll come back to this post.
+            {destination.post ? "After setting up your profile, you’ll come back to this post." : "Choose your username to get started."}
           </Text>
           <View className="mt-[21px] gap-[10px]">
             <ProviderButton
@@ -153,9 +155,9 @@ export function SignInScreen({ returnTo, onSignIn, isReady = true }: SignInScree
               onPress={() => void handleSignIn("google")}
             />
           </View>
-          {error && (
+          {(error || accountError) && (
             <Text accessibilityRole="alert" className="mt-3 text-center text-sm leading-5 text-[#9D2938]">
-              {error}
+              {error ?? "Couldn’t connect your account. Check the Clerk and Convex integration."}
             </Text>
           )}
           <Pressable

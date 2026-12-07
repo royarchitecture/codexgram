@@ -1,22 +1,64 @@
+import { usePaginatedQuery } from "convex/react";
 import { Image } from "expo-image";
 import { router } from "expo-router";
 import { Pressable, Text, View } from "react-native";
 
-import { feed } from "@/features/social/preview-data";
+import { api } from "../../../convex/_generated/api";
+import { formatDate, liveSocial, postView, useLikeAction, useRequireSocialAccount, useSocialSession } from "@/features/social/live-social";
+import { feed, type Post } from "@/features/social/preview-data";
 import { usePreviewAccount } from "@/features/social/preview-state";
 import { usePreviewSocial } from "@/features/social/social-state";
-import { Avatar, colors, Duration, Icon, Page } from "@/features/social/ui";
+import { Avatar, colors, Duration, Icon, LoadMore, Page } from "@/features/social/ui";
+
+type FeedItem = Post & { liked: boolean; likeCount: number; commentCount: number; time: string; aspect: number };
 
 export default function HomeScreen() {
+  return liveSocial ? <LiveHome /> : <PreviewHome />;
+}
+
+function LiveHome() {
+  const { profile } = useSocialSession();
+  const { results, status, loadMore } = usePaginatedQuery(api.posts.discover,
+    profile ? { scope: "home" } : "skip", { initialNumItems: 12 });
+  const like = useLikeAction();
+  const requireAccount = useRequireSocialAccount();
+  const posts = results.map((post) => ({
+    ...postView(post), liked: post.liked, likeCount: post.likeCount, commentCount: post.commentCount,
+    time: formatDate(post.publishedAt), aspect: 1,
+  }));
+  const hasMore = !!profile && (status === "CanLoadMore" || status === "LoadingMore");
+  return <HomeContent posts={posts} isLive disabledLikes={like.pending} loading={!!profile && status === "LoadingFirstPage"}
+    more={hasMore ? <LoadMore onPress={() => loadMore(12)} loading={status === "LoadingMore"} /> : undefined}
+    onLike={(id) => {
+      if (!requireAccount({ from: "home", post: id, source: "home", intent: "like" })) return;
+      const post = results.find((item) => item.id === id);
+      if (post) void like.setLiked(post, !post.liked);
+    }} />;
+}
+
+function PreviewHome() {
+  const { blocked, isLiked, toggleLike, commentsFor, deletedPosts } = usePreviewSocial();
+  const posts = feed.filter(({ id, author }) => !deletedPosts.includes(id) && !blocked.includes(author.handle)).map((post) => {
+    const liked = isLiked(post.id);
+    return { ...post, liked, likeCount: post.likes + Number(liked) - Number(post.liked), commentCount: commentsFor(post.id).length };
+  });
+  return <HomeContent posts={posts} onLike={toggleLike} />;
+}
+
+function HomeContent({ posts, onLike, disabledLikes, isLive, loading, more }: {
+  posts: FeedItem[]; onLike: (id: string) => void; disabledLikes?: ReadonlySet<string>; isLive?: boolean;
+  loading?: boolean; more?: React.ReactNode;
+}) {
   const { isSignedIn } = usePreviewAccount();
-  const { blocked, isLiked, toggleLike, commentsFor } = usePreviewSocial();
+  const requireAccount = useRequireSocialAccount();
 
   function openPost(id: string, options: { menu?: string; comments?: string } = {}) {
     router.push({ pathname: "/explore/post/[id]", params: { id, from: "home", ...options } });
   }
 
   function createPost() {
-    if (!isSignedIn) {
+    if (isLive && !requireAccount({ from: "home", intent: "create" })) return;
+    if (!isLive && !isSignedIn) {
       router.push({ pathname: "/sign-in", params: { from: "home" } });
       return;
     }
@@ -39,15 +81,26 @@ export default function HomeScreen() {
         </Pressable>
       </View>
 
-      {feed.filter(({ author }) => !blocked.includes(author.handle)).map((post) => {
-        const liked = isLiked(post.id);
-        const commentCount = commentsFor(post.id).length;
-        const likeCount = post.likes + Number(liked) - Number(post.liked);
+      {!posts.length && !more && (loading ? (
+        <Text className="px-5 py-5 text-slate">Loading posts…</Text>
+      ) : (
+        <View className="items-center gap-3 px-5 py-8">
+          <Text className="text-center text-[15px] text-slate">Your approved posts and posts from accounts you follow will appear here.</Text>
+          <Pressable accessibilityRole="button" onPress={() => router.navigate("/explore")}>
+            <Text className="py-2 font-bold text-cobalt">Explore</Text>
+          </Pressable>
+        </View>
+      ))}
+      {posts.map((post) => {
+        const { liked, likeCount, commentCount } = post;
 
         return (
           <View key={post.id} className="border-b border-[#E9E9E6] px-[20px] pb-[14px] pt-[12px]">
             <View className="mb-[10px] flex-row items-center gap-[10px]">
-              <Avatar person={post.author} size={42} />
+              <Pressable accessibilityRole="button" accessibilityLabel={post.author.name + "’s profile"}
+                onPress={() => router.push({ pathname: "/explore/user/[handle]", params: { handle: post.author.handle } })}>
+                <Avatar person={post.author} size={42} />
+              </Pressable>
               <View className="flex-1">
                 <Text className="text-[17px] font-bold leading-[21px] text-ink">{post.author.name}</Text>
                 <Text className="text-[14px] leading-[18px] text-slate">@{post.author.handle}</Text>
@@ -64,11 +117,15 @@ export default function HomeScreen() {
             </View>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={post.caption}
+              accessibilityLabel={post.caption || (post.videoUri ? "Open video" : "Open photo")}
               onPress={() => openPost(post.id)}
               className={post.duration ? "overflow-hidden rounded-t-[18px]" : "overflow-hidden rounded-[18px]"}
             >
-              <Image source={post.image} style={{ width: "100%", aspectRatio: post.aspect }} />
+              {post.image ? <Image source={post.image} style={{ width: "100%", aspectRatio: post.aspect }} /> : (
+                <View className="items-center justify-center bg-[#EEEFEE]" style={{ aspectRatio: post.aspect }}>
+                  <Icon sf="film" md="movie" color={colors.slate} />
+                </View>
+              )}
               {post.duration && <Duration value={post.duration} top />}
             </Pressable>
             <View className="mt-[7px] flex-row items-center gap-[15px]">
@@ -76,7 +133,7 @@ export default function HomeScreen() {
                 accessibilityRole="togglebutton"
                 accessibilityLabel={liked ? "Unlike post" : "Like post"}
                 accessibilityState={{ checked: liked }}
-                onPress={() => toggleLike(post.id)}
+                disabled={disabledLikes?.has(post.id)} onPress={() => onLike(post.id)}
                 className="min-h-[34px] flex-row items-center gap-[7px] px-[2px]"
               >
                 <Icon sf={liked ? "heart.fill" : "heart"} md="favorite" size={18} color={liked ? colors.blue : colors.ink} />
@@ -92,6 +149,8 @@ export default function HomeScreen() {
           </View>
         );
       })}
+      {!posts.length && more && <Text className="px-5 pt-5 text-slate">No posts on this page.</Text>}
+      {more}
     </Page>
   );
 }

@@ -56,6 +56,13 @@ export function PageHeading({ title, action }: { title: string; action?: ReactNo
 }
 
 export function Avatar({ person, size }: { person: Person; size: number }) {
+  if (!person.avatar) {
+    return (
+      <View className="items-center justify-center bg-[#EDF0FF]" style={{ width: size, height: size, borderRadius: size / 2 }}>
+        <Text className="font-bold text-cobalt" style={{ fontSize: size * 0.37 }}>{person.name.slice(0, 1).toUpperCase()}</Text>
+      </View>
+    );
+  }
   return <Image source={person.avatar} style={{ width: size, height: size, borderRadius: size / 2 }} contentFit="cover" />;
 }
 
@@ -86,12 +93,14 @@ export function PhotoGrid({ posts, ratio, onSelect }: {
             <Pressable
               key={post.id}
               accessibilityRole="button"
-              accessibilityLabel={post.duration ? post.caption + " Video, " + post.duration : post.caption}
+              accessibilityLabel={post.duration ? `${post.caption || "Video"}, ${post.duration}` : post.caption || "Photo"}
               className="flex-1 overflow-hidden rounded-[8px] bg-[#EEEFEE] active:opacity-75"
               style={{ aspectRatio: ratio }}
               onPress={() => onSelect(post)}
             >
-              <Image source={post.image} style={StyleSheet.absoluteFill} />
+              {post.image ? <Image source={post.image} style={StyleSheet.absoluteFill} /> : (
+                <View className="flex-1 items-center justify-center"><Icon sf="film" md="movie" color={colors.slate} /></View>
+              )}
               {post.duration && <Duration value={post.duration} />}
             </Pressable>
           ))}
@@ -99,6 +108,15 @@ export function PhotoGrid({ posts, ratio, onSelect }: {
         </View>
       ))}
     </View>
+  );
+}
+
+export function LoadMore({ onPress, loading = false }: { onPress: () => void; loading?: boolean }) {
+  return (
+    <Pressable accessibilityRole="button" disabled={loading} onPress={onPress}
+      className="min-h-[44px] items-center justify-center px-3 active:opacity-70">
+      <Text className="text-[15px] font-bold text-cobalt">{loading ? "Loading…" : "Load more"}</Text>
+    </Pressable>
   );
 }
 

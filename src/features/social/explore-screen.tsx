@@ -1,26 +1,57 @@
+import { usePaginatedQuery, useQuery } from "convex/react";
 import { router, useLocalSearchParams } from "expo-router";
-import { useState } from "react";
+import { useDeferredValue, useState } from "react";
 import { Keyboard, Pressable, Text, TextInput, View } from "react-native";
 
-import { explorePosts, people } from "@/features/social/preview-data";
+import { api } from "../../../convex/_generated/api";
+import { liveSocial, personView, postView } from "@/features/social/live-social";
+import { explorePosts, people, type Person, type Post } from "@/features/social/preview-data";
 import { usePreviewAccount } from "@/features/social/preview-state";
 import { usePreviewSocial } from "@/features/social/social-state";
-import { Avatar, colors, Icon, Page, PageHeading, PhotoGrid } from "@/features/social/ui";
+import { Avatar, colors, Icon, LoadMore, Page, PageHeading, PhotoGrid } from "@/features/social/ui";
 
 export default function ExploreScreen() {
   const { q } = useLocalSearchParams<{ q?: string }>();
-  return <ExploreContent key={q ?? ""} initialQuery={q} />;
+  return <ExploreSearch key={q ?? ""} initialQuery={q} />;
 }
 
-function ExploreContent({ initialQuery }: { initialQuery?: string }) {
-  const { isSignedIn } = usePreviewAccount();
-  const { blocked, deletedPosts } = usePreviewSocial();
+function ExploreSearch({ initialQuery }: { initialQuery?: string }) {
   const [search, setSearch] = useState(initialQuery ?? "");
   const [active, setActive] = useState(initialQuery !== undefined);
   const query = search.trim().toLowerCase().replace(/^@/, "");
-  const matches = people.filter(({ name, handle }) =>
-    query && !blocked.includes(handle) && (name.toLowerCase().includes(query) || handle.includes(query))
-  );
+  const props = { search, setSearch, active, setActive, query };
+  return liveSocial ? <LiveExplore {...props} /> : <PreviewExplore {...props} />;
+}
+
+type SearchProps = {
+  search: string; setSearch: (value: string) => void; active: boolean;
+  setActive: (value: boolean) => void; query: string;
+};
+
+function LiveExplore(props: SearchProps) {
+  const query = useDeferredValue(props.query);
+  const matches = useQuery(api.profiles.search, props.active && query ? { prefix: query } : "skip");
+  const { results, loadMore, status } = usePaginatedQuery(api.posts.discover,
+    { scope: "explore" }, { initialNumItems: 18 });
+  return <ExploreContent {...props} matches={query === props.query ? (matches ?? []).map(personView) : []}
+    posts={results.map(postView)} searching={!!props.query && (matches === undefined || query !== props.query)}
+    loading={status === "LoadingFirstPage"}
+    more={status === "CanLoadMore" || status === "LoadingMore" ?
+      <LoadMore onPress={() => loadMore(18)} loading={status === "LoadingMore"} /> : undefined} />;
+}
+
+function PreviewExplore(props: SearchProps) {
+  const { blocked, deletedPosts } = usePreviewSocial();
+  const matches = people.filter(({ name, handle }) => props.query && !blocked.includes(handle) &&
+    (name.toLowerCase().includes(props.query) || handle.includes(props.query)));
+  return <ExploreContent {...props} matches={matches}
+    posts={explorePosts.filter(({ author, id }) => !blocked.includes(author.handle) && !deletedPosts.includes(id))} />;
+}
+
+function ExploreContent({ search, setSearch, active, setActive, query, matches, posts, searching, loading, more }: SearchProps & {
+  matches: Person[]; posts: Post[]; searching?: boolean; loading?: boolean; more?: React.ReactNode;
+}) {
+  const { isSignedIn } = usePreviewAccount();
 
   function cancelSearch() {
     Keyboard.dismiss();
@@ -74,10 +105,13 @@ function ExploreContent({ initialQuery }: { initialQuery?: string }) {
               </View>
               <Icon sf="chevron.right" md="chevron_right" color={colors.slate} size={13} />
             </Pressable>
-          )) : <Text className="py-4 text-[15px] text-slate">{query ? "No accounts found." : "Search for a username or name."}</Text> : (
-            <PhotoGrid posts={explorePosts.filter(({ author, id }) => !blocked.includes(author.handle) && !deletedPosts.includes(id))} ratio={116 / 133}
-              onSelect={({ id }) => router.push({ pathname: "/explore/post/[id]", params: { id } })}
-            />
+          )) : <Text className="py-4 text-[15px] text-slate">{searching ? "Searching…" : query ? "No accounts found." : "Search for a username."}</Text> : (
+            <>
+              {posts.length ? <PhotoGrid posts={posts} ratio={116 / 133}
+                onSelect={({ id }) => router.push({ pathname: "/explore/post/[id]", params: { id } })}
+              /> : <Text className="py-4 text-[15px] text-slate">{loading ? "Loading posts…" : "No posts yet."}</Text>}
+              {more}
+            </>
           )}
         </View>
       </View>
