@@ -52,6 +52,12 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "b1be3b08-e332-4412-8401-db477aa87a59"
+      }
+    },
+    "owner": "royarchitecture"
   }
 }

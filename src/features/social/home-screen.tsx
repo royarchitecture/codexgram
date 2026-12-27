@@ -17,17 +17,20 @@ export default function HomeScreen() {
 }
 
 function LiveHome() {
-  const { profile } = useSocialSession();
+  const { profile, usernameReady } = useSocialSession();
+  const { isSignedIn } = usePreviewAccount();
+  const showGuestPreview = __DEV__ && usernameReady && !isSignedIn;
+  const canShowFeed = !!profile || showGuestPreview;
   const { results, status, loadMore } = usePaginatedQuery(api.posts.discover,
-    profile ? { scope: "home" } : "skip", { initialNumItems: 12 });
+    canShowFeed ? { scope: profile ? "home" : "explore" } : "skip", { initialNumItems: 12 });
   const like = useLikeAction();
   const requireAccount = useRequireSocialAccount();
   const posts = results.map((post) => ({
     ...postView(post), liked: post.liked, likeCount: post.likeCount, commentCount: post.commentCount,
     time: formatDate(post.publishedAt), aspect: 1,
   }));
-  const hasMore = !!profile && (status === "CanLoadMore" || status === "LoadingMore");
-  return <HomeContent posts={posts} isLive disabledLikes={like.pending} loading={!!profile && status === "LoadingFirstPage"}
+  const hasMore = canShowFeed && (status === "CanLoadMore" || status === "LoadingMore");
+  return <HomeContent posts={posts} isLive disabledLikes={like.pending} loading={canShowFeed && status === "LoadingFirstPage"}
     more={hasMore ? <LoadMore onPress={() => loadMore(12)} loading={status === "LoadingMore"} /> : undefined}
     onLike={(id) => {
       if (!requireAccount({ from: "home", post: id, source: "home", intent: "like" })) return;
