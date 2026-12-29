@@ -5,6 +5,7 @@
   "dependencies": {
     "@clerk/expo": "^4.17.4",
     "@expo/ui": "~58.0.28",
+    "@sentry/react-native": "~8.28.1",
     "convex": "^1.51.0",
     "expo": "~58.0.25",
     "expo-auth-session": "~58.0.19",

@@ -47,6 +47,13 @@
           "cameraPermission": false,
           "microphonePermission": false
         }
+      ],
+      [
+        "@sentry/react-native/expo",
+        {
+          "organization": "roy-pb",
+          "project": "codexgram"
+        }
       ]
     ],
     "experiments": {
